@@ -1,5 +1,71 @@
 [
   {
+    "id": "voxel",
+    "name": "Voxel",
+    "url": "https://www.tecmundo.com.br/jogos/rss",
+    "active": true
+  },
+  {
+    "id": "arkade",
+    "name": "Arkade",
+    "url": "https://www.arkade.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "gameblast",
+    "name": "GameBlast",
+    "url": "https://www.gameblast.com.br/feeds/posts/default?alt=rss",
+    "active": true
+  },
+  {
+    "id": "meio-bit-games",
+    "name": "Meio Bit Games",
+    "url": "https://meiobit.com/categoria/games/feed/",
+    "active": true
+  },
+  {
+    "id": "adrenaline",
+    "name": "Adrenaline",
+    "url": "https://www.adrenaline.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "meuplaystation",
+    "name": "MeuPlayStation",
+    "url": "https://meuplaystation.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "windows-club",
+    "name": "Windows Club",
+    "url": "https://www.windowsclub.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "nintendo-blast",
+    "name": "Nintendo Blast",
+    "url": "https://www.nintendoblast.com.br/feeds/posts/default?alt=rss",
+    "active": true
+  },
+  {
+    "id": "the-enemy",
+    "name": "The Enemy",
+    "url": "https://www.theenemy.com.br/rss/feed",
+    "active": true
+  },
+  {
+    "id": "flow-games",
+    "name": "Flow Games",
+    "url": "https://flowgames.gg/feed/",
+    "active": true
+  },
+  {
+    "id": "techtudo-games",
+    "name": "TechTudo Games",
+    "url": "https://techtudo.com.br/rss/techtudo/jogos/",
+    "active": true
+  },
+  {
     "id": "crunchyroll",
     "name": "Crunchyroll",
     "url": "https://feeds.feedburner.com/crunchyroll/animenews",
@@ -12,15 +78,57 @@
     "active": true
   },
   {
-    "id": "ovicio",
+    "id": "anime-united",
+    "name": "Anime United",
+    "url": "https://www.animeunited.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "otaku-pt",
+    "name": "Otaku PT",
+    "url": "https://www.otakupt.com/feed/",
+    "active": true
+  },
+  {
+    "id": "jovem-nerd",
+    "name": "Jovem Nerd",
+    "url": "https://jovemnerd.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "o-vicio",
     "name": "O Vício",
     "url": "https://ovicio.com.br/category/anime/feed/",
     "active": true
   },
   {
-    "id": "animeunited",
-    "name": "Anime United",
-    "url": "https://www.animeunited.com.br/feed/",
+    "id": "legiao-dos-herois",
+    "name": "Legião dos Heróis",
+    "url": "https://www.legiaodosherois.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "garotas-geeks",
+    "name": "Garotas Geeks",
+    "url": "https://www.garotasgeeks.com/feed/",
+    "active": true
+  },
+  {
+    "id": "nerdizmo",
+    "name": "Nerdizmo",
+    "url": "https://nerdizmo.com.br/feed/",
+    "active": true
+  },
+  {
+    "id": "combo-infinito",
+    "name": "Combo Infinito",
+    "url": "https://comboinfinito.com.br/principal/feed/",
+    "active": true
+  },
+  {
+    "id": "ign-brasil",
+    "name": "IGN Brasil",
+    "url": "https://br.ign.com/feed.xml",
     "active": true
   },
   {
