@@ -68,7 +68,7 @@
   {
     "id": "crunchyroll",
     "name": "Crunchyroll",
-    "url": "https://feeds.feedburner.com/crunchyroll/animenews",
+    "url": "https://www.crunchyroll.com/news/rss",
     "active": true
   },
   {
