@@ -1,44 +1,33 @@
 # Yggdrasil Notícias — V2
 
-Painel estático + robô Python para GitHub Actions.
+Robô único do canal [@YggdrasilNoticias](https://t.me/YggdrasilNoticias):
+notícia com imagem dos portais games/anime/geek + resumo opcional do Gemini.
 
-## O que mudou
+## Como funciona
 
-- Painel com status do robô.
-- Campos locais para Telegram/Gemini: ficam salvos no navegador e não entram no GitHub.
-- Cadastro, teste, ativação, pausa, edição e exclusão de fontes RSS.
-- Catálogo persistente do robô em `data/fontes.json`.
-- Exportação/importação do catálogo pelo painel.
-- Robô consulta fontes ativas a cada 2 horas.
-- Até 1 notícia por execução por padrão.
-- Telegram e Gemini usam GitHub Actions Secrets.
-
-## Importante sobre segurança
-
-Nunca coloque token do Telegram ou chave Gemini em `index.html`, `bot.py`, `fontes.json` ou qualquer arquivo público.
-
-Os campos de API do painel são apenas conveniência local. O robô 24/7 lê os valores dos GitHub Actions Secrets.
-
-## Como publicar uma nova fonte
-
-1. No painel, informe nome e RSS.
-2. Clique em `Testar fonte`.
-3. Confira as notícias de exemplo.
-4. Clique em `Adicionar ao catálogo`.
-5. Clique em `Baixar catálogo`.
-6. No GitHub, substitua `data/fontes.json` pelo arquivo baixado e faça o commit.
-7. Na próxima execução, o robô já poderá consultar a nova fonte.
+- Um workflow só: `.github/workflows/agendador.yml`, a cada 1h30
+  (e manualmente em Actions → Yggdrasil Notícias → Run workflow).
+- `bot.py` usa só a biblioteca padrão do Python — sem `pip install`.
+- Fontes editáveis em `data/fontes.json` (`name`, `url`, `active`).
+  Para desligar um portal, mude `"active"` para `false`.
+- Histórico anti-repetição em `data/publicados.json` e status da última
+  execução em `data/status.json`, salvos pelo próprio workflow.
+- O resumo do Gemini é opcional: sem chave ou com erro na API, o post sai
+  com a descrição do RSS. Resumo nunca trava a postagem.
+- Teste sem postar: rode o workflow manualmente marcando `dry_run`,
+  ou localmente com `DRY_RUN=1 python bot.py`.
 
 ## GitHub Secrets
 
-Crie:
-- `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
-- `GEMINI_API_KEY`
+Em Settings → Secrets and variables → Actions, crie:
 
-`GEMINI_API_KEY` é opcional. Sem ela, o robô usa a descrição do RSS como resumo.
+- `BOT_TOKEN` (ou `TELEGRAM_BOT_TOKEN`) — token do bot, obrigatório.
+- `TELEGRAM_CHAT_ID` — opcional; sem ele, posta em `@YggdrasilNoticias`.
+- `GEMINI_API_KEY` — opcional; liga o resumo com IA.
 
-## GitHub Pages
+Nunca coloque token ou chave em arquivo do repositório.
 
-Em Settings > Pages, escolha a branch `main` e a pasta `/ (root)`.
-O site será publicado pelo GitHub Pages.
+## Painel
+
+`index.html` é o painel estático (GitHub Pages: branch `main`, pasta `/`).
+Ele lê `data/fontes.json` e `data/status.json`.
