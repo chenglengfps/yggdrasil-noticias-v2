@@ -1,2 +1,1 @@
-feedparser
-requests
+# Nenhuma dependência externa: bot.py usa só a biblioteca padrão do Python.
