@@ -154,8 +154,15 @@ def extrair_og_image(url_pagina):
     return None
 
 
-def extrair_imagem_item(item, description_html, link):
-    # media:content / media:thumbnail / enclosure, em qualquer namespace
+def extrair_imagens_item(item, description_html, link):
+    """URLs candidatas de imagem, na ordem de tentativa.
+
+    A URL original vem antes da "otimizada": otimizar (tirar o tamanho do
+    nome, trocar para s1600) pode gerar URL que não existe — foi o 404 do
+    teste de 31/12/2026. Se uma candidata falhar, tenta a próxima, e a
+    og:image da matéria entra como última reserva.
+    """
+    urls = []
     for elem in item.iter():
         tag = elem.tag.rsplit("}", 1)[-1]
         if tag in ("content", "thumbnail", "enclosure"):
@@ -164,13 +171,25 @@ def extrair_imagem_item(item, description_html, link):
             if url.startswith("http") and (
                 tag != "enclosure" or "image" in type_attr or not type_attr
             ):
-                return otimizar_url_imagem(url)
+                urls.append(html.unescape(url))
     match = re.search(r'<img [^>]*src=["\']([^"\']+)["\']', description_html or "")
     if match:
-        return otimizar_url_imagem(html.unescape(match.group(1)))
+        urls.append(html.unescape(match.group(1)))
     if link:
-        return otimizar_url_imagem(extrair_og_image(link))
-    return None
+        og = extrair_og_image(link)
+        if og:
+            urls.append(og)
+    candidates = []
+    for url in urls:
+        for candidate in (url, otimizar_url_imagem(url)):
+            if candidate and candidate not in candidates:
+                candidates.append(candidate)
+    return candidates
+
+
+def extrair_imagem_item(item, description_html, link):
+    candidates = extrair_imagens_item(item, description_html, link)
+    return candidates[0] if candidates else None
 
 
 # ----------------------------------------------------------------------- RSS
@@ -229,7 +248,7 @@ def fetch_candidates(feeds, seen_ids):
             xml_data = http_get(feed["url"], timeout=15)
             for entry in parse_feed(xml_data, feed["name"]):
                 if entry["id"] not in seen_ids:
-                    entry["image"] = extrair_imagem_item(
+                    entry["images"] = extrair_imagens_item(
                         entry.pop("_item"), entry.pop("_description_html"), entry["link"]
                     )
                     return entry
@@ -379,12 +398,14 @@ def send_telegram(text, image_url=None):
 
 def publish(item):
     summary = summarize(item["title"], item["description"])
-    if item.get("image"):
-        caption = format_post(item, summary, limit=CAPTION_LIMIT)
+    caption = format_post(item, summary, limit=CAPTION_LIMIT)
+    for image_url in item.get("images") or []:
         try:
-            return send_telegram(caption, image_url=item["image"])
+            return send_telegram(caption, image_url=image_url)
         except Exception as e:
-            print(f"Foto falhou ({e}); tentando só texto.")
+            print(f"Foto falhou em {image_url} ({e}); tentando a próxima.")
+    if item.get("images"):
+        print("Nenhuma imagem funcionou; postando só texto.")
     return send_telegram(format_post(item, summary))
 
 
@@ -415,8 +436,8 @@ def main():
         summary = summarize(item["title"], item["description"])
         print("=== DRY RUN — nada foi enviado ===")
         print(f"Portal: {item['source']}")
-        print(f"Imagem: {item.get('image') or '(sem imagem)'}")
-        print(format_post(item, summary, limit=CAPTION_LIMIT if item.get("image") else None))
+        print(f"Imagens candidatas: {item.get('images') or '(sem imagem)'}")
+        print(format_post(item, summary, limit=CAPTION_LIMIT if item.get("images") else None))
         return 0
 
     publish(item)
