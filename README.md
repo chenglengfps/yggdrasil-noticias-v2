@@ -5,8 +5,12 @@ notícia com imagem dos portais games/anime/geek + resumo opcional do Gemini.
 
 ## Como funciona
 
-- Um workflow só: `.github/workflows/agendador.yml`, a cada 1h30
+- Um robô só: `bot.py`, executado pelo workflow `noticias.yml` a cada 2h
   (e manualmente em Actions → Yggdrasil Notícias → Run workflow).
+  O workflow antigo `agendador.yml` chama `bot_autorespost.py`, que virou
+  um aviso sem postagem — a integração não edita arquivos de workflow,
+  então a limpeza final (apagar `agendador.yml` e `bot_autorespost.py`)
+  é manual, na página do GitHub.
 - `bot.py` usa só a biblioteca padrão do Python — sem `pip install`.
 - Fontes editáveis em `data/fontes.json` (`name`, `url`, `active`).
   Para desligar um portal, mude `"active"` para `false`.
@@ -14,8 +18,8 @@ notícia com imagem dos portais games/anime/geek + resumo opcional do Gemini.
   execução em `data/status.json`, salvos pelo próprio workflow.
 - O resumo do Gemini é opcional: sem chave ou com erro na API, o post sai
   com a descrição do RSS. Resumo nunca trava a postagem.
-- Teste sem postar: rode o workflow manualmente marcando `dry_run`,
-  ou localmente com `DRY_RUN=1 python bot.py`.
+- Teste sem postar: localmente com `DRY_RUN=1 python bot.py`.
+  Rodar o workflow manualmente posta de verdade no canal.
 
 ## GitHub Secrets
 
