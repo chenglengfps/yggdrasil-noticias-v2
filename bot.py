@@ -1,78 +1,384 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Painel Yggdrasil Notícias</title>
-    <style>
-        body { font-family: Arial, sans-serif; background-color: #121212; color: #ffffff; margin: 0; padding: 20px; }
-        .container { max-width: 600px; margin: 0 auto; }
-        h1 { text-align: center; color: #4CAF50; }
-        .info-box { background: #1e1e1e; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #4CAF50; }
-        .portal-card { background: #1e1e1e; padding: 15px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #333; }
-        .portal-name { font-size: 1.1em; font-weight: bold; color: #64B5F6; margin-bottom: 5px; }
-        .previa-box { background: #2a2a2a; padding: 10px; border-radius: 5px; font-size: 0.9em; margin: 10px 0; color: #ccc; }
-        .btn-enviar { background-color: #FF9800; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; width: 100%; }
-        .btn-enviar:hover { background-color: #e68a00; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Yggdrasil Notícias v2</h1>
-        
-        <div class="info-box">
-            <p><strong>Status do Bot:</strong> Ativo</p>
-            <p><strong>Intervalo de envio:</strong> 30 minutos entre portais</p>
-        </div>
+"""Yggdrasil Notícias — robô único (modelo C).
 
-        <h2>Portais Cadastrados</h2>
-        <div id="lista-portais">Carregando portais...</div>
-    </div>
+Junta os dois robôs antigos:
+- imagens + 22 portais games/anime/geek (antigo bot_autorespost.py)
+- resumo opcional com Gemini (antigo bot.py da pasta duplicada)
 
-    <script>
-        async function carregarPortais() {
-            try {
-                const res = await fetch('data/fontes.json');
-                const portais = await res.json();
-                const container = document.getElementById('lista-portais');
-                container.innerHTML = '';
+Só usa a biblioteca padrão do Python: sem pip, sem dependência externa.
+O resumo do Gemini é opcional de verdade: sem chave, ou se a API falhar,
+a notícia sai com a descrição do RSS e a postagem não trava.
 
-                portais.forEach((portal, index) => {
-                    const card = document.createElement('div');
-                    card.className = 'portal-card';
-                    card.innerHTML = `
-                        <div class="portal-name">${portal.nome}</div>
-                        <div class="previa-box" id="previa-${index}">Buscando última notícia...</div>
-                        <button class="btn-enviar" onclick="enviarTeste('${portal.url}', ${index})">🚀 Enviar Agora (Teste)</button>
-                    `;
-                    container.appendChild(card);
-                    carregarPrevia(portal.url, index);
-                });
-            } catch (e) {
-                document.getElementById('lista-portais').innerText = 'Erro ao carregar fontes.json';
+Variáveis de ambiente (GitHub Secrets):
+- BOT_TOKEN ou TELEGRAM_BOT_TOKEN: token do bot (obrigatório)
+- TELEGRAM_CHAT_ID ou CHAT_ID: canal de destino (padrão @YggdrasilNoticias)
+- GEMINI_API_KEY: opcional, liga o resumo com IA
+- GEMINI_MODEL: opcional (padrão gemini-3.8-flash)
+- DRY_RUN=1: só mostra o post que sairia, sem enviar nem salvar histórico
+"""
+
+import hashlib
+import html
+import json
+import os
+import random
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+DATA = BASE / "data"
+FEEDS_FILE = DATA / "fontes.json"
+SEEN_FILE = DATA / "publicados.json"
+STATUS_FILE = DATA / "status.json"
+
+TOKEN = os.environ.get("BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN") or ""
+CHAT_ID = (
+    os.environ.get("TELEGRAM_CHAT_ID")
+    or os.environ.get("CHAT_ID")
+    or "@YggdrasilNoticias"
+)
+GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+DRY_RUN = os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) YggdrasilNoticias/2.0"
+CAPTION_LIMIT = 1024  # limite de legenda de foto do Telegram
+
+
+# ---------------------------------------------------------------- utilidades
+
+def clean_html(text):
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def make_id(link, title):
+    return hashlib.sha256((link or title).encode("utf-8")).hexdigest()
+
+
+def http_get(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def http_post_json(url, payload, timeout=30, headers=None):
+    data = json.dumps(payload).encode("utf-8")
+    all_headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+    if headers:
+        all_headers.update(headers)
+    req = urllib.request.Request(url, data=data, headers=all_headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+# ------------------------------------------------------------------- fontes
+
+def load_feeds():
+    try:
+        raw = json.loads(FEEDS_FILE.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"Erro lendo fontes.json: {e}")
+        return []
+    feeds = []
+    for item in raw:
+        name = item.get("name") or item.get("nome")
+        url = item.get("url")
+        if name and url and item.get("active", True):
+            feeds.append({"name": name, "url": url})
+    return feeds
+
+
+def load_seen():
+    if not SEEN_FILE.exists():
+        return []
+    try:
+        raw = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
+        return [str(x) for x in raw] if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def save_seen(seen):
+    DATA.mkdir(exist_ok=True)
+    SEEN_FILE.write_text(
+        json.dumps(seen[-3000:], ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def write_status(message, posts):
+    DATA.mkdir(exist_ok=True)
+    STATUS_FILE.write_text(
+        json.dumps(
+            {
+                "last_run": datetime.now(timezone.utc).isoformat(),
+                "message": message,
+                "last_posts": posts,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
+# ------------------------------------------------------------------- imagens
+
+def otimizar_url_imagem(url):
+    if not url:
+        return None
+    url = re.sub(r"/s\d+(-c)?/", "/s1600/", url)
+    url = re.sub(r"/w\d+-h\d+(-[a-z0-9]+)?/", "/s1600/", url)
+    url = re.sub(r"-\d+x\d+(\.(jpg|jpeg|png|webp))", r"\1", url, flags=re.IGNORECASE)
+    url = re.sub(r"\?(resize|fit|strip|quality)=[^&]+", "", url)
+    return url
+
+
+def extrair_og_image(url_pagina):
+    try:
+        page = http_get(url_pagina, timeout=10).decode("utf-8", errors="ignore")
+        for pattern in (
+            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']',
+        ):
+            match = re.search(pattern, page, re.IGNORECASE)
+            if match:
+                return html.unescape(match.group(1))
+    except Exception:
+        pass
+    return None
+
+
+def extrair_imagem_item(item, description_html, link):
+    # media:content / media:thumbnail / enclosure, em qualquer namespace
+    for elem in item.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag in ("content", "thumbnail", "enclosure"):
+            url = elem.attrib.get("url", "")
+            type_attr = elem.attrib.get("type", "")
+            if url.startswith("http") and (
+                tag != "enclosure" or "image" in type_attr or not type_attr
+            ):
+                return otimizar_url_imagem(url)
+    match = re.search(r'<img [^>]*src=["\']([^"\']+)["\']', description_html or "")
+    if match:
+        return otimizar_url_imagem(html.unescape(match.group(1)))
+    if link:
+        return otimizar_url_imagem(extrair_og_image(link))
+    return None
+
+
+# ----------------------------------------------------------------------- RSS
+
+def _text(elem, *names):
+    for name in names:
+        for child in elem:
+            if child.tag.rsplit("}", 1)[-1] == name and child.text:
+                return child.text.strip()
+    return ""
+
+
+def _link(elem):
+    for child in elem:
+        if child.tag.rsplit("}", 1)[-1] == "link":
+            if child.text and child.text.strip():
+                return child.text.strip()
+            href = child.attrib.get("href", "")
+            if href:
+                return href.strip()
+    return ""
+
+
+def parse_feed(xml_data, source_name):
+    root = ET.fromstring(xml_data)
+    items = [e for e in root.iter() if e.tag.rsplit("}", 1)[-1] in ("item", "entry")]
+    parsed = []
+    for item in items[:5]:
+        # Título não passa por clean_html: "<algo>" no título é texto, não tag.
+        # Ele é escapado na hora de montar o post.
+        title = re.sub(r"\s+", " ", html.unescape(_text(item, "title"))).strip()
+        link = _link(item)
+        if not title or not link:
+            continue
+        description_html = _text(item, "description", "summary", "content")
+        parsed.append(
+            {
+                "id": make_id(link, title),
+                "title": title,
+                "link": link,
+                "description": clean_html(description_html),
+                "source": source_name,
+                "_item": item,
+                "_description_html": description_html,
             }
+        )
+    return parsed
+
+
+def fetch_candidates(feeds, seen_ids):
+    """Percorre os portais em ordem aleatória e devolve a 1ª notícia nova."""
+    shuffled = feeds[:]
+    random.shuffle(shuffled)
+    for feed in shuffled:
+        try:
+            xml_data = http_get(feed["url"], timeout=15)
+            for entry in parse_feed(xml_data, feed["name"]):
+                if entry["id"] not in seen_ids:
+                    entry["image"] = extrair_imagem_item(
+                        entry.pop("_item"), entry.pop("_description_html"), entry["link"]
+                    )
+                    return entry
+                entry.pop("_item", None)
+                entry.pop("_description_html", None)
+        except Exception as e:
+            print(f"Erro no portal {feed['name']}: {e}")
+    return None
+
+
+# -------------------------------------------------------------------- resumo
+
+def summarize(title, description):
+    """Resumo com Gemini se houver chave; senão, a descrição do RSS.
+
+    Nunca levanta exceção: resumo é extra, não pode travar a postagem.
+    """
+    fallback = (description or "")[:400].strip()
+    if not GEMINI_KEY:
+        return fallback
+    prompt = (
+        "Você é editor de um canal brasileiro de notícias sobre games, anime, "
+        "mangá e cultura pop. Faça um resumo jornalístico, claro e atraente, "
+        "em no máximo 2 frases curtas. Não invente informações.\n\n"
+        f"Título: {title}\nContexto: {description}"
+    )
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{urllib.parse.quote(GEMINI_MODEL)}:generateContent"
+        f"?key={urllib.parse.quote(GEMINI_KEY)}"
+    )
+    try:
+        result = http_post_json(
+            url, {"contents": [{"parts": [{"text": prompt}]}]}, timeout=45
+        )
+        text = result["candidates"][0]["content"]["parts"][0]["text"].strip()
+        return text[:500] if text else fallback
+    except Exception as e:
+        print(f"Gemini falhou, usando descrição do RSS: {e}")
+        return fallback
+
+
+# -------------------------------------------------------------------- postar
+
+def format_post(item, summary, limit=None):
+    tag_fonte = "#" + re.sub(r"[^0-9A-Za-zÀ-ÿ]", "", item["source"])
+    header = (
+        f"🗞️ <b>PORTAL YGGDRASIL | {html.escape(item['source'])}</b>\n\n"
+        f"🔥 <b>{html.escape(item['title'])}</b>\n\n"
+    )
+    footer = (
+        f"📖 <a href=\"{html.escape(item['link'], quote=True)}\">"
+        "Leia a matéria completa no site!</a>\n\n"
+        f"💡 <i>Créditos ao portal {html.escape(item['source'])}</i>\n───\n"
+        "🌳 Faça parte do nosso canal principal: @YggdrasilAnimes\n\n"
+        f"#YggdrasilNoticias #YggdrasilAnimes #Geek #Otaku {tag_fonte}"
+    )
+    summary = (summary or "").strip()
+    if limit:
+        room = limit - len(header) - len(footer) - 2
+        if room <= 0:
+            summary = ""
+        elif len(html.escape(summary)) > room:
+            summary = summary[: max(0, room - 1)].rstrip() + "…"
+    body = f"{html.escape(summary)}\n\n" if summary else ""
+    return header + body + footer
+
+
+def send_telegram(text, image_url=None):
+    if image_url:
+        payload = {
+            "chat_id": CHAT_ID,
+            "photo": image_url,
+            "caption": text,
+            "parse_mode": "HTML",
         }
-
-        async function carregarPrevia(feedUrl, index) {
-            try {
-                const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feedUrl)}`);
-                const data = await res.json();
-                if (data.items && data.items.length > 0) {
-                    document.getElementById(`previa-${index}`).innerText = "Última: " + data.items[0].title;
-                } else {
-                    document.getElementById(`previa-${index}`).innerText = "Nenhuma notícia recente no feed.";
-                }
-            } catch (e) {
-                document.getElementById(`previa-${index}`).innerText = "Não foi possível carregar a prévia.";
-            }
+        method = "sendPhoto"
+    else:
+        payload = {
+            "chat_id": CHAT_ID,
+            "text": text,
+            "parse_mode": "HTML",
+            "link_preview_options": {"is_disabled": True},
         }
+        method = "sendMessage"
+    try:
+        result = http_post_json(
+            f"https://api.telegram.org/bot{TOKEN}/{method}", payload, timeout=30
+        )
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"Telegram recusou ({e.code}): {detail}") from None
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram recusou: {result.get('description', result)}")
+    return True
 
-        function enviarTeste(feedUrl, index) {
-            alert(`Solicitação de envio enviada para o portal #${index + 1}! O bot processará a notícia no próximo ciclo.`);
-        }
 
-        carregarPortais();
-    </script>
-</body>
-</html>
+def publish(item):
+    summary = summarize(item["title"], item["description"])
+    if item.get("image"):
+        caption = format_post(item, summary, limit=CAPTION_LIMIT)
+        try:
+            return send_telegram(caption, image_url=item["image"])
+        except Exception as e:
+            print(f"Foto falhou ({e}); tentando só texto.")
+    return send_telegram(format_post(item, summary))
 
+
+# ---------------------------------------------------------------------- main
+
+def main():
+    feeds = load_feeds()
+    if not feeds:
+        if not DRY_RUN:
+            write_status("Nenhuma fonte ativa configurada.", [])
+        print("Nenhuma fonte ativa em data/fontes.json.")
+        return 1
+
+    if not TOKEN and not DRY_RUN:
+        write_status("Erro: token do bot ausente (BOT_TOKEN/TELEGRAM_BOT_TOKEN).", [])
+        print("Erro: BOT_TOKEN/TELEGRAM_BOT_TOKEN ausente nos Secrets.")
+        return 1
+
+    seen = load_seen()
+    item = fetch_candidates(feeds, set(seen))
+    if not item:
+        if not DRY_RUN:
+            write_status("Sistema ativo — nenhuma notícia nova encontrada.", [])
+        print("Nenhuma notícia nova.")
+        return 0
+
+    if DRY_RUN:
+        summary = summarize(item["title"], item["description"])
+        print("=== DRY RUN — nada foi enviado ===")
+        print(f"Portal: {item['source']}")
+        print(f"Imagem: {item.get('image') or '(sem imagem)'}")
+        print(format_post(item, summary, limit=CAPTION_LIMIT if item.get("image") else None))
+        return 0
+
+    publish(item)
+    seen.append(item["id"])
+    save_seen(seen)
+    write_status(
+        "Sistema ativo — 1 notícia publicada nesta execução.",
+        [{"title": item["title"], "link": item["link"], "source": item["source"]}],
+    )
+    print(f"Publicado ({item['source']}): {item['title']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
