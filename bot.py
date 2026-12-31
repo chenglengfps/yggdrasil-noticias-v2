@@ -298,15 +298,59 @@ def format_post(item, summary, limit=None):
     return header + body + footer
 
 
+def send_photo_upload(text, image_url):
+    """Baixa a imagem e envia o arquivo ao Telegram.
+
+    Mandar só a URL falha em portal com proteção anti-hotlink
+    ("failed to get HTTP URL content", visto no teste de 31/12/2026).
+    """
+    image_data = http_get(image_url, timeout=20)
+    if not image_data or len(image_data) > 9 * 1024 * 1024:
+        raise RuntimeError("imagem vazia ou maior que 9 MB")
+    boundary = "----YggdrasilNoticiasBoundary"
+    parts = []
+    for name, value in (
+        ("chat_id", str(CHAT_ID)),
+        ("caption", text),
+        ("parse_mode", "HTML"),
+    ):
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            f'name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+        )
+    parts.append(
+        (
+            f"--{boundary}\r\nContent-Disposition: form-data; "
+            'name="photo"; filename="noticia.jpg"\r\n'
+            "Content-Type: image/jpeg\r\n\r\n"
+        ).encode("utf-8")
+        + image_data
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{TOKEN}/sendPhoto",
+        data=b"".join(parts),
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": USER_AGENT,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"Telegram recusou a foto ({e.code}): {detail}") from None
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram recusou a foto: {result.get('description', result)}")
+    return True
+
+
 def send_telegram(text, image_url=None):
     if image_url:
-        payload = {
-            "chat_id": CHAT_ID,
-            "photo": image_url,
-            "caption": text,
-            "parse_mode": "HTML",
-        }
-        method = "sendPhoto"
+        return send_photo_upload(text, image_url)
     else:
         payload = {
             "chat_id": CHAT_ID,
