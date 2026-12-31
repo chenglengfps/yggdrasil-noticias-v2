@@ -1,5 +1,11 @@
 {
-  "last_run": null,
-  "message": "Aguardando a primeira execução.",
-  "last_posts": []
+  "last_run": "2026-12-31T22:19:56.601477+00:00",
+  "message": "Sistema ativo — 1 notícia publicada nesta execução.",
+  "last_posts": [
+    {
+      "title": "DinoRT vai adicionar Path Tracing à versão PC de Dino Crisis",
+      "link": "https://www.otakupt.com/anime/dinort-vai-adicionar-path-tracing-a-versao-pc-de-dino-crisis/",
+      "source": "Otaku PT"
+    }
+  ]
 }
