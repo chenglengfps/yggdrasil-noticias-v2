@@ -247,7 +247,13 @@ def summarize(title, description):
 
     Nunca levanta exceção: resumo é extra, não pode travar a postagem.
     """
-    fallback = (description or "")[:400].strip()
+    # Descrição do RSS costuma vir cortada com "[...]" e repetir o título no
+    # fim (visto no post de teste): limpa e corta numa frase/palavra inteira.
+    fallback = re.sub(r"\[\s*\.\.\.\s*\].*$", "", description or "").strip()
+    if len(fallback) > 320:
+        cut = fallback[:320]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        fallback = cut[: end + 1].strip() if end > 120 else cut.rsplit(" ", 1)[0].rstrip(",;:") + "…"
     if not GEMINI_KEY:
         return fallback
     prompt = (
